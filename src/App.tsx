@@ -26,6 +26,7 @@ import { MealPlannerModal } from './components/MealPlannerModal';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { DeleteConfirmationModal } from './components/DeleteConfirmationModal';
 import { ShareSocialModal } from './components/ShareSocialModal';
+import { ShoppingListModal } from './components/ShoppingListModal';
 
 import { 
   Plus, 
@@ -133,6 +134,7 @@ export function App() {
   const [timerMinutes, setTimerMinutes] = useState(15);
   const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(false);
   const [isMealPlannerOpen, setIsMealPlannerOpen] = useState(false);
+  const [isShoppingListOpen, setIsShoppingListOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
   const [isHouseholdModalOpen, setIsHouseholdModalOpen] = useState(false);
@@ -453,6 +455,15 @@ export function App() {
               </button>
 
               <button
+                onClick={() => setIsShoppingListOpen(true)}
+                className="px-3 py-2 bg-stone-900 hover:bg-stone-800 border border-stone-800 rounded-xl text-xs font-medium text-stone-200 flex items-center gap-1.5 transition-colors"
+                title="Smart Recipe Shopping List"
+              >
+                <ShoppingCart className="w-4 h-4 text-amber-400" />
+                <span className="hidden md:inline">Shopping List</span>
+              </button>
+
+              <button
                 onClick={() => {
                   setTimerMinutes(15);
                   setIsTimerOpen(true);
@@ -589,6 +600,13 @@ export function App() {
 
           {/* Action Row: Create / AI Generator / Filters */}
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              onClick={() => setIsShoppingListOpen(true)}
+              className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold rounded-xl text-xs flex items-center gap-2 shadow-lg transition-all"
+            >
+              <ShoppingCart className="w-4 h-4" /> Smart Shopping List
+            </button>
+
             <button
               onClick={() => setIsGenerateModalOpen(true)}
               className="px-4 py-2.5 bg-stone-900 hover:bg-stone-800 border border-stone-800 rounded-xl text-xs font-bold text-stone-200 flex items-center gap-2 transition-all"
@@ -750,8 +768,18 @@ export function App() {
                         {recipe.calories || 450} kcal
                       </span>
 
-                      <span className="font-bold text-amber-400 flex items-center gap-0.5">
-                        {recipe.rating || 4.9} ★
+                      <span className="font-bold text-amber-400 flex items-center gap-1 font-mono text-xs">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                        <span>
+                          {recipe.rating
+                            ? Number(recipe.rating).toFixed(1)
+                            : recipe.reviews && recipe.reviews.length > 0
+                            ? (recipe.reviews.reduce((acc, r) => acc + r.rating, 0) / recipe.reviews.length).toFixed(1)
+                            : '4.9'}
+                        </span>
+                        <span className="text-[10px] text-stone-500 font-normal">
+                          ({recipe.ratingCount || recipe.reviews?.length || 12})
+                        </span>
                       </span>
                     </div>
                   </div>
@@ -771,10 +799,22 @@ export function App() {
             setIsTimerOpen(true);
           }}
           onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
+          onOpenShoppingList={() => setIsShoppingListOpen(true)}
           isFavorite={viewingRecipe ? favorites.includes(viewingRecipe.id) : false}
           onToggleFavorite={toggleFavorite}
           currentUser={user}
           onDeleteRecipe={handleDeleteRecipe}
+          onUpdateRecipe={(updated) => {
+            setViewingRecipe(updated);
+            setUserRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          }}
+        />
+
+        <ShoppingListModal
+          isOpen={isShoppingListOpen}
+          onClose={() => setIsShoppingListOpen(false)}
+          recipes={displayedRecipes}
+          initialRecipe={viewingRecipe}
         />
 
         <CookingTimerModal

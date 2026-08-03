@@ -40,11 +40,27 @@
         "displayName": { "type": "string" },
         "photoURL": { "type": "string" }
       }
+    },
+    "ShoppingItem": {
+      "title": "Shopping Item",
+      "description": "An item on the user's shopping list.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID of the owner" },
+        "name": { "type": "string", "description": "Ingredient or item name" },
+        "recipeTitle": { "type": "string", "description": "Name of the recipe this came from" },
+        "recipeId": { "type": "string", "description": "ID of the recipe" },
+        "checked": { "type": "boolean", "description": "Whether the item is checked off" },
+        "category": { "type": "string", "description": "Category e.g. Produce, Dairy" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["userId", "name", "checked", "createdAt"]
     }
   },
   "firestore": {
     "/recipes/{recipeId}": { "schema": "Recipe", "description": "Collection of all recipes" },
     "/households/{householdId}": { "schema": "Household", "description": "Collection of households" },
-    "/users/{userId}": { "schema": "UserProfile", "description": "Public user profiles" }
+    "/users/{userId}": { "schema": "UserProfile", "description": "Public user profiles" },
+    "/shoppingList/{itemId}": { "schema": "ShoppingItem", "description": "Collection of user shopping list items" }
   }
 }

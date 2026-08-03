@@ -131,6 +131,17 @@ export interface MealPlan {
   createdAt: string;
 }
 
+export interface ShoppingItem {
+  id: string;
+  userId: string;
+  name: string;
+  recipeTitle?: string;
+  recipeId?: string;
+  checked: boolean;
+  category?: string;
+  createdAt: string;
+}
+
 export type SupportedLanguage = 'en' | 'hi' | 'es' | 'fr' | 'it' | 'ja' | 'zh' | 'ar';
 
 export interface ChatMessage {

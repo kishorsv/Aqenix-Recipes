@@ -41,6 +41,13 @@ service cloud.firestore {
              data.members is map;
     }
 
+    function isValidShoppingItem(data) {
+      return hasRequiredFields(['userId', 'name', 'checked', 'createdAt']) &&
+             data.userId is string &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 300 &&
+             data.checked is bool;
+    }
+
     match /users/{userId} {
       allow read: if isAuthenticated();
       allow create, update: if isOwner(userId) || isAdmin();
@@ -76,6 +83,18 @@ service cloud.firestore {
                       request.resource.data.householdId == resource.data.householdId &&
                       isValidRecipe(request.resource.data);
       allow delete: if isAuthenticated() && (resource.data.authorId == request.auth.uid || isAdmin());
+    }
+
+    match /shoppingList/{itemId} {
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && 
+                      (request.resource.data.userId == request.auth.uid || isAdmin()) &&
+                      isValidShoppingItem(request.resource.data);
+      allow update: if isAuthenticated() && 
+                      (resource.data.userId == request.auth.uid || isAdmin()) &&
+                      request.resource.data.userId == resource.data.userId &&
+                      isValidShoppingItem(request.resource.data);
+      allow delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
     }
   }
 }

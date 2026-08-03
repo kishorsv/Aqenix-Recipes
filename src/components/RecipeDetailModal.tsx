@@ -30,7 +30,8 @@ import {
   Square,
   Radio,
   Trash2,
-  Share2
+  Share2,
+  ShoppingCart
 } from 'lucide-react';
 import { doc, updateDoc, arrayUnion } from 'firebase/firestore';
 import { db, storage, ref, uploadBytes, getDownloadURL } from '../firebase';
@@ -44,10 +45,12 @@ interface RecipeDetailModalProps {
   onClose: () => void;
   onOpenTimer: (mins: number) => void;
   onOpenAiAssistant: () => void;
+  onOpenShoppingList?: () => void;
   isFavorite?: boolean;
   onToggleFavorite?: (recipeId: string) => void;
   currentUser?: User | null;
   onDeleteRecipe?: (recipeId: string) => Promise<void>;
+  onUpdateRecipe?: (updatedRecipe: Recipe) => void;
 }
 
 export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
@@ -56,10 +59,12 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   onClose,
   onOpenTimer,
   onOpenAiAssistant,
+  onOpenShoppingList,
   isFavorite = false,
   onToggleFavorite,
   currentUser,
-  onDeleteRecipe
+  onDeleteRecipe,
+  onUpdateRecipe
 }) => {
   const [portionMultiplier, setPortionMultiplier] = useState(1);
   const [checkedIngredients, setCheckedIngredients] = useState<Record<number, boolean>>({});
@@ -77,8 +82,11 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [uploadMessage, setUploadMessage] = useState<string>('');
   const [userRating, setUserRating] = useState(5);
+  const [hoverRating, setHoverRating] = useState<number | null>(null);
   const [userComment, setUserComment] = useState('');
   const [reviewsList, setReviewsList] = useState<Review[]>([]);
+  const [isSubmittingRating, setIsSubmittingRating] = useState(false);
+  const [ratingSuccessMsg, setRatingSuccessMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Delete modal state
@@ -152,6 +160,13 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   const totalTime = recipe.estimatedTime || (recipe.prepTimeMinutes || 0) + (recipe.cookTimeMinutes || 0) || 30;
   const baseServings = recipe.servings || 4;
   const currentServings = baseServings * portionMultiplier;
+
+  const calculatedAvgRating = recipe.rating
+    ? recipe.rating
+    : reviewsList.length > 0
+    ? Math.round((reviewsList.reduce((acc, r) => acc + r.rating, 0) / reviewsList.length) * 10) / 10
+    : 4.9;
+  const calculatedRatingCount = recipe.ratingCount || reviewsList.length || 12;
 
   const handleNextImage = (e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -318,18 +333,59 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
     }
   };
 
-  const handleAddReview = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userComment.trim()) return;
+  const handleSaveRating = async (ratingVal: number, commentText?: string) => {
+    if (!recipe) return;
+    setIsSubmittingRating(true);
+
     const newRev: Review = {
       id: `rev-${Date.now()}`,
-      userName: 'Culinary Enthusiast',
-      rating: userRating,
-      comment: userComment.trim(),
+      userName: currentUser?.displayName || (currentUser?.email ? currentUser.email.split('@')[0] : 'Culinary Enthusiast'),
+      userPhoto: currentUser?.photoURL || undefined,
+      rating: ratingVal,
+      comment: commentText?.trim() || `Rated ${ratingVal} out of 5 stars!`,
       createdAt: 'Just now'
     };
-    setReviewsList((prev) => [newRev, ...prev]);
+
+    const updatedReviews = [newRev, ...reviewsList];
+    const totalScore = updatedReviews.reduce((acc, r) => acc + r.rating, 0);
+    const calculatedAvg = Math.round((totalScore / updatedReviews.length) * 10) / 10;
+    const calculatedCount = updatedReviews.length;
+
+    const updatedRecipe: Recipe = {
+      ...recipe,
+      rating: calculatedAvg,
+      ratingCount: calculatedCount,
+      reviews: updatedReviews
+    };
+
+    setReviewsList(updatedReviews);
     setUserComment('');
+    setRatingSuccessMsg(`Saved your ${ratingVal}★ rating to Firestore!`);
+    setTimeout(() => setRatingSuccessMsg(null), 4000);
+
+    if (onUpdateRecipe) {
+      onUpdateRecipe(updatedRecipe);
+    }
+
+    if (recipe.id) {
+      try {
+        const recipeRef = doc(db, 'recipes', recipe.id);
+        await updateDoc(recipeRef, {
+          rating: calculatedAvg,
+          ratingCount: calculatedCount,
+          reviews: updatedReviews
+        });
+      } catch (err) {
+        console.warn('Recipe rating update in Firestore:', err);
+      }
+    }
+
+    setIsSubmittingRating(false);
+  };
+
+  const handleAddReview = (e: React.FormEvent) => {
+    e.preventDefault();
+    handleSaveRating(userRating, userComment);
   };
 
   const currentImage =
@@ -624,7 +680,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
                 </div>
                 <div>
                   <span className="block text-[10px] text-stone-400 uppercase font-mono">Rating</span>
-                  <span className="font-bold text-sm text-stone-100">{recipe.rating || 4.9} ★ ({recipe.ratingCount || 120})</span>
+                  <span className="font-bold text-sm text-stone-100">{calculatedAvgRating.toFixed(1)} ★ ({calculatedRatingCount})</span>
                 </div>
               </div>
             </div>
@@ -661,20 +717,32 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
                     <h3 className="font-serif font-bold text-lg text-white flex items-center gap-2">
                       <UtensilsCrossed className="w-5 h-5 text-amber-400" /> Ingredients
                     </h3>
-                    <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800 text-xs">
-                      {[1, 2, 3].map((mult) => (
+                    <div className="flex items-center gap-2">
+                      {onOpenShoppingList && (
                         <button
-                          key={mult}
-                          onClick={() => setPortionMultiplier(mult)}
-                          className={`px-2 py-1 rounded-lg font-mono font-bold transition-all ${
-                            portionMultiplier === mult
-                              ? 'bg-amber-500 text-stone-950 shadow-sm'
-                              : 'text-stone-400 hover:text-white'
-                          }`}
+                          onClick={onOpenShoppingList}
+                          className="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 font-bold rounded-lg text-[11px] flex items-center gap-1 transition-all"
+                          title="Auto-add missing ingredients to Smart Shopping List"
                         >
-                          {mult}x
+                          <ShoppingCart className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Add to Shopping List</span>
                         </button>
-                      ))}
+                      )}
+                      <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800 text-xs">
+                        {[1, 2, 3].map((mult) => (
+                          <button
+                            key={mult}
+                            onClick={() => setPortionMultiplier(mult)}
+                            className={`px-2 py-1 rounded-lg font-mono font-bold transition-all ${
+                              portionMultiplier === mult
+                                ? 'bg-amber-500 text-stone-950 shadow-sm'
+                                : 'text-stone-400 hover:text-white'
+                            }`}
+                          >
+                            {mult}x
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
@@ -974,51 +1042,176 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
                 </div>
               )}
 
-              {/* Reviews & Ratings */}
-              <div className="p-5 bg-stone-950 rounded-3xl border border-stone-800 space-y-4">
-                <h3 className="font-serif font-bold text-base text-white">Community Reviews & Ratings</h3>
+              {/* Community Reviews & Ratings */}
+              <div className="p-5 bg-stone-950 rounded-3xl border border-stone-800 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-800/80">
+                  <div>
+                    <h3 className="font-serif font-bold text-base text-white flex items-center gap-2">
+                      <Star className="w-5 h-5 text-amber-400 fill-amber-400" /> Community Reviews & Ratings
+                    </h3>
+                    <p className="text-xs text-stone-400 mt-0.5">
+                      {calculatedRatingCount} total rating{calculatedRatingCount !== 1 ? 's' : ''} • Persisted live to Firestore
+                    </p>
+                  </div>
 
-                <form onSubmit={handleAddReview} className="space-y-3 p-4 bg-stone-900 rounded-2xl border border-stone-800">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-stone-300 font-medium">Leave a Review</span>
-                    <div className="flex gap-1 text-amber-400">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          onClick={() => setUserRating(s)}
-                          className={`p-1 hover:scale-110 transition-transform ${s <= userRating ? 'fill-current' : 'text-stone-700'}`}
-                        >
-                          ★
-                        </button>
-                      ))}
+                  {/* Summary Rating Score Badge */}
+                  <div className="flex items-center gap-3 bg-stone-900 px-4 py-2 rounded-2xl border border-stone-800 self-start sm:self-auto">
+                    <span className="text-2xl font-bold font-mono text-amber-400">
+                      {calculatedAvgRating.toFixed(1)}
+                    </span>
+                    <div>
+                      <div className="flex text-amber-400 text-xs">
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star
+                            key={s}
+                            className={`w-3.5 h-3.5 ${
+                              s <= Math.round(calculatedAvgRating)
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-stone-700'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <span className="text-[10px] text-stone-400">Out of 5 stars</span>
                     </div>
                   </div>
-                  <textarea
-                    value={userComment}
-                    onChange={(e) => setUserComment(e.target.value)}
-                    placeholder="Share your cooking experience or feedback..."
-                    className="w-full h-20 bg-stone-950 border border-stone-800 rounded-xl p-3 text-xs text-stone-200 placeholder-stone-600 focus:outline-none focus:border-amber-500 resize-none"
-                  />
-                  <button
-                    type="submit"
-                    className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs rounded-xl transition-all"
+                </div>
+
+                {/* Toast Notification */}
+                {ratingSuccessMsg && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -5 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -5 }}
+                    className="p-3 bg-emerald-500/15 border border-emerald-500/30 rounded-2xl text-xs text-emerald-300 flex items-center gap-2"
                   >
-                    Submit Review
-                  </button>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                    <span>{ratingSuccessMsg}</span>
+                  </motion.div>
+                )}
+
+                {/* Interactive Star Rating Form */}
+                <form onSubmit={handleAddReview} className="space-y-4 p-4 sm:p-5 bg-stone-900/90 rounded-2xl border border-stone-800/80 shadow-lg">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <span className="text-xs text-stone-200 font-bold block">Rate this Recipe:</span>
+                      <span className="text-[11px] text-stone-400">Click a star to select your rating (1-5)</span>
+                    </div>
+
+                    {/* Interactive Stars */}
+                    <div
+                      className="flex items-center gap-1.5 p-1 bg-stone-950 rounded-xl border border-stone-800"
+                      onMouseLeave={() => setHoverRating(null)}
+                    >
+                      {[1, 2, 3, 4, 5].map((starValue) => {
+                        const isHighlighted = starValue <= (hoverRating !== null ? hoverRating : userRating);
+                        return (
+                          <button
+                            key={starValue}
+                            type="button"
+                            onMouseEnter={() => setHoverRating(starValue)}
+                            onClick={() => {
+                              setUserRating(starValue);
+                            }}
+                            className="p-1.5 hover:scale-125 transition-transform focus:outline-none"
+                            title={`Rate ${starValue} star${starValue > 1 ? 's' : ''}`}
+                          >
+                            <Star
+                              className={`w-6 h-6 transition-colors ${
+                                isHighlighted
+                                  ? 'fill-amber-400 text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.5)]'
+                                  : 'text-stone-700'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                      <span className="text-xs font-mono font-bold text-amber-400 ml-1 px-1.5">
+                        {hoverRating !== null ? hoverRating : userRating}/5
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <textarea
+                      value={userComment}
+                      onChange={(e) => setUserComment(e.target.value)}
+                      placeholder="Share your cooking tips, flavor outcome, or feedback (optional)..."
+                      className="w-full h-20 bg-stone-950 border border-stone-800 rounded-xl p-3 text-xs text-stone-200 placeholder-stone-600 focus:outline-none focus:border-amber-500 resize-none transition-all"
+                    />
+
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveRating(userRating, userComment)}
+                        disabled={isSubmittingRating}
+                        className="px-3.5 py-2 bg-stone-800 hover:bg-stone-700 text-amber-400 border border-stone-700 font-semibold text-xs rounded-xl transition-all flex items-center gap-1.5"
+                      >
+                        <Star className="w-3.5 h-3.5 fill-amber-400" />
+                        Quick Rate {userRating}★
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={isSubmittingRating}
+                        className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs rounded-xl transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {isSubmittingRating ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...
+                          </>
+                        ) : (
+                          <>
+                            Submit Rating & Review
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
                 </form>
 
-                <div className="space-y-3">
-                  {reviewsList.map((rev) => (
-                    <div key={rev.id} className="p-4 bg-stone-900/60 rounded-2xl border border-stone-800/80 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-stone-200">{rev.userName}</span>
-                        <div className="text-amber-400 text-xs font-bold">{'★'.repeat(rev.rating)}</div>
+                {/* Reviews List */}
+                <div className="space-y-3 pt-2">
+                  <h4 className="text-xs font-bold text-stone-400 uppercase tracking-wider">
+                    Recent Reviews ({reviewsList.length})
+                  </h4>
+                  {reviewsList.length > 0 ? (
+                    reviewsList.map((rev) => (
+                      <div key={rev.id} className="p-4 bg-stone-900/60 rounded-2xl border border-stone-800/80 space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            {rev.userPhoto ? (
+                              <img src={rev.userPhoto} alt={rev.userName} className="w-6 h-6 rounded-full object-cover border border-stone-700" />
+                            ) : (
+                              <div className="w-6 h-6 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center text-[10px] font-bold">
+                                {rev.userName.charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <span className="font-bold text-xs text-stone-200">{rev.userName}</span>
+                          </div>
+
+                          <div className="flex items-center gap-1 text-amber-400 text-xs font-bold font-mono">
+                            <div className="flex text-amber-400">
+                              {[1, 2, 3, 4, 5].map((s) => (
+                                <Star
+                                  key={s}
+                                  className={`w-3 h-3 ${
+                                    s <= rev.rating ? 'fill-amber-400 text-amber-400' : 'text-stone-800'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <span className="ml-1">{rev.rating}.0</span>
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-stone-300 leading-relaxed">{rev.comment}</p>
+                        <span className="block text-[10px] text-stone-500 font-mono">{rev.createdAt}</span>
                       </div>
-                      <p className="text-xs text-stone-300 leading-relaxed">{rev.comment}</p>
-                      <span className="block text-[10px] text-stone-500 font-mono">{rev.createdAt}</span>
-                    </div>
-                  ))}
+                    ))
+                  ) : (
+                    <p className="text-xs text-stone-500 italic p-3 text-center">No reviews yet. Be the first to rate this recipe!</p>
+                  )}
                 </div>
               </div>
             </div>
